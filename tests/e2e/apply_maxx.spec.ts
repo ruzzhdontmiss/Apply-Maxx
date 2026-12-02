@@ -8,9 +8,11 @@ test.describe('Apply-Maxx full-stack E2E', () => {
     const email2 = `e2e-iso-${Date.now()}@example.com`
     const password = 'correct-horse-battery-staple'
 
-    // 1. Register user 1
+    // 1. Register user 1 (also verify new landing headline & offer-letter hero)
     await page.goto('/')
-    await page.getByRole('button', { name: /Get started/i }).click()
+    await expect(page.getByRole('heading', { name: /Your next offer letter starts here/i })).toBeVisible()
+    await expect(page.getByText('Offer of Employment')).toBeVisible()
+    await page.getByRole('button', { name: /Get started/i }).first().click()
     await page.getByLabel('Email').fill(email1)
     await page.getByLabel(/Password/i).fill(password)
     await page.getByRole('button', { name: 'Create account' }).click()
@@ -101,9 +103,14 @@ test.describe('Apply-Maxx full-stack E2E', () => {
     await page.getByRole('button', { name: 'Approve', exact: true }).first().click()
     await expect(page.getByText(/Approval request approved/)).toBeVisible()
 
-    // 8. Sign out & verify second user isolation
+    // 8. Ask Apply-Maxx copilot
+    await page.getByRole('button', { name: 'Ask Apply-Maxx', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Which jobs best match my profile?' }).click()
+    await expect(page.getByText(/Grounded workspace summary|Python/i).first()).toBeVisible({ timeout: 15_000 })
+
+    // 9. Sign out & verify second user isolation
     await page.getByRole('button', { name: 'Sign out' }).click()
-    await page.getByRole('button', { name: /Get started/i }).click()
+    await page.getByRole('button', { name: /Get started/i }).first().click()
     await page.getByLabel('Email').fill(email2)
     await page.getByLabel(/Password/i).fill(password)
     await page.getByRole('button', { name: 'Create account' }).click()

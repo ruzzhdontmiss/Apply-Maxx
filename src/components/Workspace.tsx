@@ -26,8 +26,12 @@ import type {
   WorkflowRunRecord,
 } from '../api/types'
 
+import { ArrowIcon, BrandMark } from './Brand'
+import { CopilotChat } from './CopilotChat'
+
 type WorkspaceView =
   | 'overview'
+  | 'copilot'
   | 'profile'
   | 'jobs'
   | 'companies'
@@ -43,24 +47,6 @@ const APPLICATION_STATUSES: ApplicationStatus[] = [
   'Submission Unverified',
   'Submitted',
 ]
-
-function Mark() {
-  return (
-    <span className="mark">
-      <i />
-      <i />
-      <i />
-    </span>
-  )
-}
-
-function Arrow() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M3 10h13M11 4l6 6-6 6" />
-    </svg>
-  )
-}
 
 function stripHtml(raw: string): string {
   return raw
@@ -840,11 +826,11 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
     return (
       <main className="workspace">
         <aside>
-          <span className="brand">
-            <Mark />
-            Apply-Maxx
-          </span>
-        </aside>
+        <span className="brand-lockup">
+          <BrandMark size={20} />
+          <span>Apply-Maxx</span>
+        </span>
+      </aside>
         <div className="main-canvas">
           <div className="panel">
             <p className="eyebrow">Restoring session</p>
@@ -861,14 +847,22 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
   return (
     <main className="workspace">
       <aside>
-        <a className="brand" href="#top" onClick={(e) => { e.preventDefault(); setView('overview') }}>
-          <Mark />
-          Apply-Maxx
+        <a
+          className="brand-lockup"
+          href="#top"
+          onClick={(e) => {
+            e.preventDefault()
+            setView('overview')
+          }}
+        >
+          <BrandMark size={20} />
+          <span>Apply-Maxx</span>
         </a>
         <p className="local">{user.email}</p>
         {(
           [
             ['overview', 'Overview'],
+            ['copilot', 'Ask Apply-Maxx'],
             ['profile', 'Profile'],
             ['jobs', 'Discover'],
             ['companies', 'Companies'],
@@ -900,7 +894,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
         <header>
           <span className="crumb">Workspace / {view}</span>
           <button type="button" className="profile-chip" onClick={() => setView('profile')}>
-            {profile?.full_name || 'Candidate profile'} <Arrow />
+            {profile?.full_name || 'Candidate profile'} <ArrowIcon />
           </button>
         </header>
 
@@ -975,7 +969,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                   <span>/100</span>
                   <small>Fit estimate</small>
                   <button type="button" onClick={() => handlePrepareApplication(topMatch.job_id)}>
-                    Prepare application <Arrow />
+                    Prepare application <ArrowIcon />
                   </button>
                 </div>
               </article>
@@ -991,6 +985,26 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                 </button>
               </div>
             )}
+
+            <div style={{ marginTop: 28 }}>
+              <CopilotChat jobs={jobs} llmStatus={llmStatus} />
+            </div>
+          </section>
+        )}
+
+        {view === 'copilot' && (
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Career copilot</p>
+                <h1>Ask Apply-Maxx</h1>
+                <p>
+                  Ask questions about your approved profile facts, discovered roles, resume gaps, or
+                  interview preparation.
+                </p>
+              </div>
+            </div>
+            <CopilotChat jobs={jobs} llmStatus={llmStatus} />
           </section>
         )}
 

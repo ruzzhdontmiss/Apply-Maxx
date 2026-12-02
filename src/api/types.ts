@@ -144,10 +144,21 @@ export interface LlmStatusRecord {
   configured: boolean
   provider: string | null
   model: string | null
+  fallback_provider?: string | null
   timeout_seconds: number
   max_retries: number
   max_output_tokens: number
   fallback_mode: string
+}
+
+export interface CopilotResponse {
+  answer_markdown: string
+  cited_fact_ids: string[]
+  cited_job_ids: string[]
+  provider: string
+  model: string
+  latency_ms: number
+  fallback_used: boolean
 }
 
 export interface JobsPage {

@@ -3,28 +3,44 @@ import { createRoot } from 'react-dom/client'
 import { api, setUnauthorizedHandler, validateLinkedinUrl } from './api/client'
 import type { User } from './api/types'
 import { AuthGate } from './components/AuthGate'
+import { ArrowIcon, BrandMark, OfferLetterHero } from './components/Brand'
 import { Workspace } from './components/Workspace'
 import './styles.css'
 import './workspace.css'
 import './overrides.css'
 
-function Mark() {
-  return (
-    <span className="mark">
-      <i />
-      <i />
-      <i />
-    </span>
-  )
-}
-
-function Arrow() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M3 10h13M11 4l6 6-6 6" />
-    </svg>
-  )
-}
+const JOURNEY_STEPS = [
+  {
+    num: '01',
+    title: 'Discover opportunities',
+    body: 'Aggregate live roles from Greenhouse, Lever, Ashby, Remotive, RemoteOK, Arbeitnow, Adzuna, and Jooble with honest posting-date freshness.',
+  },
+  {
+    num: '02',
+    title: 'Understand your job match',
+    body: 'Deterministic scoring compares job requirements against your approved profile facts—never fabricated claims.',
+  },
+  {
+    num: '03',
+    title: 'Build tailored resumes',
+    body: 'Generate immutable, job-specific resume versions grounded strictly in verified facts and export clean PDFs.',
+  },
+  {
+    num: '04',
+    title: 'Prepare applications and outreach',
+    body: 'Draft recruiter, founder, and referral outreach grounded in your evidence—with explicit human approval before anything leaves.',
+  },
+  {
+    num: '05',
+    title: 'Track your progress',
+    body: 'Follow every application through Preparing, Awaiting Approval, Submission Unverified, and Submitted with append-only history.',
+  },
+  {
+    num: '06',
+    title: 'Move towards your next offer',
+    body: 'Coordinate research, matching, and preparation in one calm workspace while you stay in control of every decision.',
+  },
+]
 
 export function App() {
   const [user, setUser] = useState<User | null>(null)
@@ -61,8 +77,13 @@ export function App() {
     return (
       <main className="auth-shell">
         <div className="auth-card">
-          <p className="eyebrow">Apply-Maxx</p>
-          <h1>Checking session…</h1>
+          <div className="brand-lockup">
+            <BrandMark size={20} />
+            <span>Apply-Maxx</span>
+          </div>
+          <p className="auth-sub" style={{ marginTop: 16 }}>
+            Checking session…
+          </p>
         </div>
       </main>
     )
@@ -119,117 +140,148 @@ export function App() {
 
   return (
     <main>
-      <nav className="nav wrap">
-        <a className="brand" href="#top">
-          <Mark />
-          Apply-Maxx
+      <header className="site-nav wrap">
+        <a className="brand-lockup" href="#top">
+          <BrandMark size={22} />
+          <span>Apply-Maxx</span>
         </a>
-        <div className="nav-links">
+        <nav className="nav-center" aria-label="Primary">
           <a href="#how">How it works</a>
-          <a href="#features">Features</a>
-        </div>
-        <div className="nav-actions">
-          <button type="button" className="text-btn" onClick={() => setAuthMode('sign-in')}>
-            Sign in
+          <a href="#preview">Platform</a>
+          <a href="#trust">Evidence-first</a>
+        </nav>
+        <div className="nav-right">
+          <button type="button" className="btn-ghost" onClick={() => setAuthMode('sign-in')}>
+            Login
           </button>
-          <button type="button" className="button small" onClick={() => setAuthMode('sign-up')}>
-            Get started <Arrow />
+          <button type="button" className="btn-primary sm" onClick={() => setAuthMode('sign-up')}>
+            Get started <ArrowIcon />
           </button>
         </div>
-      </nav>
+      </header>
 
-      <section className="hero wrap" id="top">
-        <div className="orb orb-one" />
-        <div className="orb orb-two" />
-        <div className="plane plane-one" />
-        <div className="eyebrow">
-          <span className="pulse" />
-          Your AI-powered career workspace
+      <section className="landing-hero wrap" id="top">
+        <div className="hero-kicker">
+          <span className="hero-kicker-dot" />
+          Evidence-first career workspace
         </div>
-        <h1>
-          Find the jobs
-          <br />
-          that would <em>hire you.</em>
-        </h1>
-        <p className="lede">
-          Discover relevant opportunities, understand your fit, and prepare better applications —
-          with an AI agent working alongside you.
+        <h1>Your next offer letter starts here.</h1>
+        <p className="landing-lede">
+          Discover opportunities, build stronger applications and turn your career ambitions into your
+          next big move.
         </p>
-        <form className="profile-form" onSubmit={handleHeroSubmit}>
+
+        <div className="hero-ctas">
+          <button type="button" className="btn-primary" onClick={() => setAuthMode('sign-up')}>
+            Find my next opportunity <ArrowIcon />
+          </button>
+          <a className="btn-secondary" href="#how">
+            See how it works
+          </a>
+        </div>
+
+        <form className="hero-linkedin-bar" onSubmit={handleHeroSubmit}>
           <input
             value={url}
             onChange={(e) => {
               setUrl(e.target.value)
               setError('')
             }}
-            placeholder="Paste your LinkedIn profile URL"
+            placeholder="Paste your LinkedIn profile URL (optional)"
+            aria-label="LinkedIn profile URL"
           />
-          <button type="submit">
-            Build my profile <Arrow />
+          <button type="submit" className="btn-primary sm">
+            Build profile
           </button>
         </form>
-        <button type="button" className="upload" onClick={() => setAuthMode('sign-up')}>
-          Or create an account and upload your PDF resume
-        </button>
-        <p className={error ? 'form-note error' : 'form-note'}>
-          {error || 'Evidence-first onboarding — private storage and HTTP-only session cookies.'}
+        <p className={error ? 'hero-note error' : 'hero-note'}>
+          {error || 'Private PDF resume parsing, deterministic match scoring, and human-approved actions.'}
         </p>
-        <div className="trustline">
-          <span>Evidence-first AI</span>
-          <span>Human-controlled applications</span>
-          <span>Your profile, your decisions</span>
-        </div>
+
+        <OfferLetterHero />
       </section>
 
-      <section className="process wrap" id="how">
-        <div className="section-kicker">A clearer way forward</div>
-        <div className="section-head">
-          <h2>
-            Less searching.
-            <br />
-            <em>More direction.</em>
-          </h2>
+      <section className="editorial-section wrap" id="how">
+        <div className="section-header">
+          <div>
+            <div className="section-kicker">The workflow</div>
+            <h2>From discovery to offer letter.</h2>
+          </div>
           <p>
-            Apply-Maxx turns a job search into a considered, visible workflow — while you stay in
-            control.
+            Every stage is transparent, auditable, and grounded in candidate facts you have
+            explicitly reviewed and approved.
           </p>
         </div>
+
+        <div className="journey-grid">
+          {JOURNEY_STEPS.map((step) => (
+            <article className="journey-item" key={step.num}>
+              <span className="journey-num">{step.num}</span>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
-      <section className="feature-band" id="features">
-        <div className="wrap feature-layout">
-          <div>
-            <div className="section-kicker light">What work looks like</div>
-            <h2>
-              Your search,
-              <br />
-              <em>with context.</em>
-            </h2>
+      <section className="preview-band" id="preview">
+        <div className="wrap preview-grid">
+          <div id="trust">
+            <div className="section-kicker">Evidence before persuasion</div>
+            <h2>Clarity without false certainty.</h2>
             <p>
-              Every suggestion connects back to approved evidence. You can see what matches and
-              what remains unknown.
+              Apply-Maxx separates verified skills from missing information, keeps external
+              submissions disabled by default, and lets you inspect every source URL and approval
+              record before taking action.
             </p>
-            <button type="button" className="text-link" onClick={() => setAuthMode('sign-in')}>
-              Sign in to workspace <Arrow />
+            <button type="button" className="btn-secondary" onClick={() => setAuthMode('sign-in')}>
+              Open workspace <ArrowIcon />
             </button>
           </div>
-          <div className="work-card">
-            <p className="eyebrow">Match explanation</p>
-            <h3>Product Designer</h3>
-            <strong>
-              82<small>/100</small>
-            </strong>
-            <p>Evidence you approved · Missing information stays unknown.</p>
+
+          <div className="preview-surface">
+            <div className="preview-row">
+              <div>
+                <strong>1. Approved candidate evidence</strong>
+                <div className="hero-note">Python, FastAPI, PostgreSQL · Verified by candidate</div>
+              </div>
+              <span className="preview-score">Approved</span>
+            </div>
+            <div className="preview-row">
+              <div>
+                <strong>2. Deterministic match estimate</strong>
+                <div className="hero-note">Required &amp; preferred coverage · Missing terms flagged</div>
+              </div>
+              <span className="preview-score">84/100</span>
+            </div>
+            <div className="preview-row">
+              <div>
+                <strong>3. Tailored resume &amp; approval gate</strong>
+                <div className="hero-note">Immutable PDF v1 · External actions require sign-off</div>
+              </div>
+              <span className="preview-score">Ready</span>
+            </div>
           </div>
         </div>
       </section>
 
-      <footer className="footer wrap">
-        <a className="brand" href="#top">
-          <Mark />
-          Apply-Maxx
+      <section className="final-cta wrap">
+        <h2>Make your next move with confidence.</h2>
+        <p>
+          Create your private workspace, review your extracted facts, and start discovering live
+          roles.
+        </p>
+        <button type="button" className="btn-primary" onClick={() => setAuthMode('sign-up')}>
+          Get started <ArrowIcon />
+        </button>
+      </section>
+
+      <footer className="site-footer wrap">
+        <a className="brand-lockup" href="#top">
+          <BrandMark size={18} />
+          <span>Apply-Maxx</span>
         </a>
-        <p>Career clarity, built on your evidence.</p>
+        <span>Evidence-first career workspace · Human-controlled applications</span>
       </footer>
     </main>
   )

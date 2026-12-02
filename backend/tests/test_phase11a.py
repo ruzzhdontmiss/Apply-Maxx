@@ -52,11 +52,13 @@ def test_alembic_phase11a_migration(tmp_path):
 
 def test_deepseek_default_and_per_task_routing():
     cfg = settings()
-    assert cfg.ai_provider == "deepseek"
-    assert cfg.ai_model == "deepseek-flash"
+    assert cfg.ai_provider == "gemini"
+    assert cfg.ai_model == "gemini-flash-lite-latest"
     assert cfg.deepseek_base_url == "https://api.deepseek.com"
 
     with (
+        patch.object(cfg, "ai_provider", "deepseek"),
+        patch.object(cfg, "ai_model", "deepseek-flash"),
         patch.object(cfg, "deepseek_api_key", "ds-test-key"),
         patch.object(cfg, "anthropic_api_key", "ant-test-key"),
         patch.object(cfg, "ai_route_reasoning", "anthropic:claude-3-5-haiku-latest"),
@@ -206,7 +208,7 @@ async def test_budget_enforcement_and_usage_endpoints():
 
     # Status & usage endpoints never expose secret keys
     status_res = client.get("/api/v1/llm/status").json()
-    assert status_res["provider"] == "deepseek"
+    assert status_res["provider"] == "gemini"
     assert status_res["daily_spend_usd"] > 0
     assert "ds-secret-key" not in json.dumps(status_res)
 

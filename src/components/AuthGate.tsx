@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import type { User } from '../api/types'
+import { ArrowIcon, BrandMark } from './Brand'
 
 interface AuthGateProps {
   initialMode?: 'sign-in' | 'sign-up'
@@ -46,27 +47,20 @@ export function AuthGate({
     <main className="auth-shell">
       <div className="auth-card">
         <div className="auth-top">
-          <button type="button" className="text-btn" onClick={onBack}>
-            ← Back to overview
+          <button type="button" className="btn-ghost" onClick={onBack}>
+            ← Back
           </button>
-          <span className="eyebrow">HTTP-only cookie session</span>
+          <span className="brand-lockup">
+            <BrandMark size={18} />
+            <span>Apply-Maxx</span>
+          </span>
         </div>
 
-        <h1>
-          {mode === 'sign-up' ? (
-            <>
-              Create your <em>workspace.</em>
-            </>
-          ) : (
-            <>
-              Welcome <em>back.</em>
-            </>
-          )}
-        </h1>
+        <h1>{mode === 'sign-up' ? 'Create your workspace' : 'Welcome back'}</h1>
         <p className="auth-sub">
           {mode === 'sign-up'
-            ? 'Your profile, private resume, and applications are isolated to your account.'
-            : 'Sign in to restore your verified profile facts, saved jobs, and applications.'}
+            ? 'Your profile facts, private resume, and applications are isolated to your account.'
+            : 'Sign in with your HTTP-only session to restore your workspace.'}
         </p>
 
         {prefillLinkedinUrl && (
@@ -101,17 +95,18 @@ export function AuthGate({
           />
 
           {error && (
-            <p className="form-note error" role="alert">
+            <p className="hero-note error" role="alert">
               {error}
             </p>
           )}
 
-          <button type="submit" className="button" disabled={submitting}>
+          <button type="submit" className="btn-primary" disabled={submitting}>
             {submitting
               ? 'Authenticating…'
               : mode === 'sign-up'
                 ? 'Create account'
                 : 'Sign in'}
+            <ArrowIcon />
           </button>
         </form>
 
@@ -119,7 +114,7 @@ export function AuthGate({
           {mode === 'sign-in' ? (
             <button
               type="button"
-              className="text-btn"
+              className="btn-ghost"
               onClick={() => {
                 setMode('sign-up')
                 setError('')
@@ -130,7 +125,7 @@ export function AuthGate({
           ) : (
             <button
               type="button"
-              className="text-btn"
+              className="btn-ghost"
               onClick={() => {
                 setMode('sign-in')
                 setError('')

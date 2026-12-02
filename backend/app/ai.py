@@ -30,19 +30,24 @@ SYSTEM_EXTRACTION_POLICY = (
 
 # Estimated USD per 1M tokens (input, output) for cost tracking & budget caps
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-flash-lite-latest": (0.10, 0.40),
+    "gemini-2.0-flash": (0.10, 0.40),
+    "openai/gpt-oss-20b": (0.10, 0.30),
+    "llama-3.3-70b-versatile": (0.59, 0.79),
+    "llama-3.1-8b-instant": (0.05, 0.08),
     "deepseek-flash": (0.07, 0.28),
     "deepseek-chat": (0.27, 1.10),
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
     "claude-3-5-haiku-latest": (0.80, 4.00),
-    "gemini-2.0-flash": (0.10, 0.40),
 }
 
 DEFAULT_MODELS: dict[str, str] = {
+    "gemini": "gemini-flash-lite-latest",
+    "groq": "openai/gpt-oss-20b",
     "deepseek": "deepseek-flash",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-latest",
-    "gemini": "gemini-2.0-flash",
 }
 
 KNOWN_SKILLS = [
@@ -110,14 +115,16 @@ def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> floa
 
 def _key_for_provider(provider: str) -> str | None:
     cfg = settings()
+    if provider == "gemini":
+        return cfg.gemini_api_key or (cfg.ai_api_key if cfg.ai_provider == "gemini" else None)
+    if provider == "groq":
+        return cfg.groq_api_key or (cfg.ai_api_key if cfg.ai_provider == "groq" else None)
     if provider == "deepseek":
         return cfg.deepseek_api_key or (cfg.ai_api_key if cfg.ai_provider == "deepseek" else None)
     if provider == "openai":
         return cfg.openai_api_key or (cfg.ai_api_key if cfg.ai_provider == "openai" else None)
     if provider == "anthropic":
         return cfg.anthropic_api_key or (cfg.ai_api_key if cfg.ai_provider == "anthropic" else None)
-    if provider == "gemini":
-        return cfg.gemini_api_key or (cfg.ai_api_key if cfg.ai_provider == "gemini" else None)
     return cfg.ai_api_key
 
 
@@ -137,17 +144,16 @@ def resolve_task_route(task_type: str = "extraction") -> tuple[str | None, str |
         if r_key:
             return r_prov, r_key, r_model.strip()
 
-    provider = (cfg.ai_provider or "deepseek").lower()
+    provider = (cfg.ai_provider or "gemini").lower()
     key = _key_for_provider(provider)
     if not key:
-        # Check if an alternative provider key is explicitly configured
-        for alt in ("deepseek", "openai", "anthropic", "gemini"):
+        for alt in ("gemini", "groq", "deepseek", "openai", "anthropic"):
             alt_key = _key_for_provider(alt)
             if alt_key:
                 return alt, alt_key, DEFAULT_MODELS[alt]
         return None, None, None
 
-    model = cfg.ai_model or DEFAULT_MODELS.get(provider, "deepseek-flash")
+    model = cfg.ai_model or DEFAULT_MODELS.get(provider, "gemini-2.0-flash")
     return provider, key, model
 
 
@@ -289,7 +295,7 @@ async def _invoke_provider(
         async with httpx.AsyncClient(timeout=cfg.ai_timeout_seconds) as client:
             resp = await client.post(
                 url,
-                params={"key": api_key},
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                 json={
                     "systemInstruction": {"parts": [{"text": system_prompt}]},
                     "contents": [{"parts": [{"text": user_prompt}]}],
@@ -307,10 +313,15 @@ async def _invoke_provider(
         in_tok = int(usage.get("promptTokenCount", 0) or 0)
         out_tok = int(usage.get("candidatesTokenCount", 0) or 0)
     else:
-        # DeepSeek (default OpenAI-compatible) or OpenAI
-        base_url = cfg.deepseek_base_url if provider == "deepseek" else (
-            provider if provider.startswith("http") else None
-        )
+        # Groq, DeepSeek, or OpenAI (OpenAI-compatible)
+        if provider == "groq":
+            base_url = cfg.groq_base_url
+        elif provider == "deepseek":
+            base_url = cfg.deepseek_base_url
+        elif provider.startswith("http"):
+            base_url = provider
+        else:
+            base_url = None
         oai_client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=cfg.ai_timeout_seconds)
         resp = await oai_client.chat.completions.create(
             model=model,
@@ -415,7 +426,7 @@ async def extract_job_requirements(
         )
         return parsed, res.model
     except (RuntimeError, ValidationError, json.JSONDecodeError) as exc:
-        logger.warning("Falling back to deterministic requirement extraction: %s", type(exc).__name__)
+        logger.warning("Primary LLM extraction failed (%s); checking fallback", type(exc).__name__)
         record_llm_usage(
             db,
             user_id=user_id,
@@ -429,6 +440,29 @@ async def extract_job_requirements(
             status="failed",
             error_type=type(exc).__name__,
         )
+        fb_prov = (settings().ai_fallback_provider or "").lower()
+        fb_key = _key_for_provider(fb_prov) if fb_prov and fb_prov != provider else None
+        if fb_prov and fb_key:
+            fb_model = DEFAULT_MODELS.get(fb_prov, "llama-3.3-70b-versatile")
+            try:
+                fb_res = await _invoke_provider(fb_prov, fb_key, fb_model, SYSTEM_EXTRACTION_POLICY, prompt)
+                parsed = ExtractedRequirements.model_validate(json.loads(fb_res.text))
+                parsed.source_mode = f"{fb_res.provider}:{fb_res.model}"
+                record_llm_usage(
+                    db,
+                    user_id=user_id,
+                    workflow_id=workflow_id,
+                    task_type="extraction_fallback",
+                    provider=fb_res.provider,
+                    model=fb_res.model,
+                    input_tokens=fb_res.input_tokens,
+                    output_tokens=fb_res.output_tokens,
+                    latency_ms=fb_res.latency_ms,
+                    status="completed",
+                )
+                return parsed, fb_res.model
+            except Exception as fb_exc:  # noqa: BLE001
+                logger.warning("Fallback LLM %s failed: %s", fb_prov, type(fb_exc).__name__)
         return deterministic_extract_requirements(job), "deterministic-fallback"
 
 

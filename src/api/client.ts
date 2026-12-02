@@ -8,6 +8,7 @@ import type {
   AuditEventRecord,
   CandidateFact,
   CandidateProfile,
+  CopilotResponse,
   DiscoverResult,
   FactCreateInput,
   FactPatchInput,
@@ -635,6 +636,13 @@ export const api = {
   runScheduledDiscovery(): Promise<WorkflowRunRecord> {
     return request<WorkflowRunRecord>('/api/v1/workflows/scheduled-discovery', {
       method: 'POST',
+    })
+  },
+
+  askCopilot(question: string, jobId?: string): Promise<CopilotResponse> {
+    return request<CopilotResponse>('/api/v1/copilot/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question: question.trim(), job_id: jobId || null }),
     })
   },
 }

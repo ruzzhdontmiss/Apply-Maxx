@@ -3,6 +3,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -417,7 +418,7 @@ def run_resume_agent(db: Session, user_id: str, job_id: str) -> ResumeArtifact:
     object_key: str | None = f"artifacts/{user_id}/{job_id}/v{next_ver}.pdf"
     try:
         put_private_bytes(object_key, pdf_bytes, "application/pdf")
-    except RuntimeError:
+    except (RuntimeError, BotoCoreError, ClientError):
         object_key = None
 
     art = ResumeArtifact(

@@ -197,7 +197,7 @@ class PublicAtsProvider:
                         continue
                     raise ProviderError(f"Network/timeout error: {type(exc).__name__}") from exc
                 except (httpx.HTTPError, ValueError) as exc:
-                    raise ProviderError(f"Provider HTTP/JSON error: {type(exc).__name__}") from exc
+                    raise ProviderError(f"Provider HTTP/JSON error: {type(exc).__name__}") from None
         raise ProviderError(f"Provider retries exhausted: {type(last_exc).__name__}")
 
     async def post_json(
@@ -213,13 +213,25 @@ class PublicAtsProvider:
         }
         if headers:
             req_headers.update(headers)
+        last_exc: Exception | None = None
         async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            try:
-                response = await client.post(url, json=payload, headers=req_headers)
-                response.raise_for_status()
-                return response.json()
-            except (httpx.HTTPError, ValueError) as exc:
-                raise ProviderError(f"Provider POST error: {type(exc).__name__}") from exc
+            for attempt in range(self.max_attempts):
+                try:
+                    response = await client.post(url, json=payload, headers=req_headers)
+                    if response.status_code in {429, 500, 502, 503, 504} and attempt < self.max_attempts - 1:
+                        await asyncio.sleep(0.5 * (2**attempt))
+                        continue
+                    response.raise_for_status()
+                    return response.json()
+                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                    last_exc = exc
+                    if attempt < self.max_attempts - 1:
+                        await asyncio.sleep(0.5 * (2**attempt))
+                        continue
+                    raise ProviderError(f"Provider POST network error: {type(exc).__name__}") from exc
+                except (httpx.HTTPError, ValueError) as exc:
+                    raise ProviderError(f"Provider POST error: {type(exc).__name__}") from None
+        raise ProviderError(f"Provider POST retries exhausted: {type(last_exc).__name__}")
 
 
 class GreenhouseProvider(PublicAtsProvider):
@@ -459,43 +471,58 @@ class AdzunaProvider(PublicAtsProvider):
         cfg = settings()
         if not (cfg.adzuna_app_id and cfg.adzuna_app_key):
             raise ProviderError("Adzuna credentials (ADZUNA_APP_ID, ADZUNA_APP_KEY) are not configured")
-        country = cfg.adzuna_country or "us"
-        params: dict[str, str | int] = {
-            "app_id": cfg.adzuna_app_id,
-            "app_key": cfg.adzuna_app_key,
-            "results_per_page": 25,
-            "what": board or "software engineer",
-        }
-        data = await self.get_json(f"https://api.adzuna.com/v1/api/jobs/{country}/search/1", params=params)
-        if not isinstance(data, dict):
-            raise ProviderError("Unexpected Adzuna payload")
+        country = (cfg.adzuna_country or "in").lower()
+        currency = {"in": "INR", "gb": "GBP", "us": "USD", "ca": "CAD", "au": "AUD"}.get(country)
+        max_pages = max(1, min(cfg.adzuna_max_pages, 5))
         results: list[NormalizedJob] = []
-        for j in data.get("results", []):
-            if not isinstance(j, dict) or not j.get("id") or not j.get("title") or not j.get("redirect_url"):
-                continue
-            comp = j.get("company") or {}
-            loc = j.get("location") or {}
-            posted = _parse_iso_dt(j.get("created"))
-            results.append(
-                finalize_normalized_job(
-                    NormalizedJob(
-                        provider=self.name,
-                        external_id=str(j["id"]),
-                        title=str(j["title"]),
-                        company=str(comp.get("display_name") or "Adzuna Employer"),
-                        source_url=str(j["redirect_url"]),
-                        apply_url=str(j["redirect_url"]),
-                        description=str(j.get("description") or ""),
-                        location=loc.get("display_name") if isinstance(loc, dict) else None,
-                        employment_type=j.get("contract_time"),
-                        salary_min=int(j["salary_min"]) if isinstance(j.get("salary_min"), (int, float)) else None,
-                        salary_max=int(j["salary_max"]) if isinstance(j.get("salary_max"), (int, float)) else None,
-                        posted_at=posted,
-                        date_confidence="provider_reported" if posted else "unknown",
-                        date_source="adzuna.created" if posted else None,
+        seen_ids: set[str] = set()
+
+        for page in range(1, max_pages + 1):
+            params: dict[str, str | int] = {
+                "app_id": cfg.adzuna_app_id,
+                "app_key": cfg.adzuna_app_key,
+                "results_per_page": 25,
+                "what": board or "software engineer",
+            }
+            data = await self.get_json(f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}", params=params)
+            if not isinstance(data, dict):
+                raise ProviderError("Unexpected Adzuna payload")
+            page_items = data.get("results", [])
+            if not page_items:
+                break
+            for j in page_items:
+                if not isinstance(j, dict) or not j.get("id") or not j.get("title") or not j.get("redirect_url"):
+                    continue
+                ext_id = str(j["id"])
+                if ext_id in seen_ids:
+                    continue
+                seen_ids.add(ext_id)
+                comp = j.get("company") or {}
+                loc = j.get("location") or {}
+                posted = _parse_iso_dt(j.get("created"))
+                sal_min = int(j["salary_min"]) if isinstance(j.get("salary_min"), (int, float)) else None
+                sal_max = int(j["salary_max"]) if isinstance(j.get("salary_max"), (int, float)) else None
+                results.append(
+                    finalize_normalized_job(
+                        NormalizedJob(
+                            provider=self.name,
+                            external_id=ext_id,
+                            title=str(j["title"]),
+                            company=str(comp.get("display_name") or "Adzuna Employer"),
+                            source_url=str(j["redirect_url"]),
+                            apply_url=str(j["redirect_url"]),
+                            description=str(j.get("description") or ""),
+                            location=loc.get("display_name") if isinstance(loc, dict) else None,
+                            employment_type=j.get("contract_time"),
+                            salary_min=sal_min,
+                            salary_max=sal_max,
+                            salary_currency=currency if (sal_min or sal_max) else None,
+                            posted_at=posted,
+                            date_confidence="provider_reported" if posted else "unknown",
+                            date_source="adzuna.created" if posted else None,
+                        )
                     )
                 )
-            )
         return results
 
 
@@ -506,36 +533,54 @@ class JoobleProvider(PublicAtsProvider):
         return bool(settings().jooble_api_key)
 
     async def fetch(self, board: str = "") -> list[NormalizedJob]:
-        key = settings().jooble_api_key
+        cfg = settings()
+        key = cfg.jooble_api_key
         if not key:
             raise ProviderError("Jooble API key (JOOBLE_API_KEY) is not configured")
-        data = await self.post_json(
-            f"https://jooble.org/api/{key}",
-            {"keywords": board or "software engineer", "page": 1},
-        )
+        max_pages = max(1, min(cfg.jooble_max_pages, 5))
         results: list[NormalizedJob] = []
-        for j in data.get("jobs", []):
-            if not isinstance(j, dict) or not j.get("id") or not j.get("title") or not j.get("link"):
-                continue
-            posted, conf = parse_relative_date(j.get("updated"))
-            results.append(
-                finalize_normalized_job(
-                    NormalizedJob(
-                        provider=self.name,
-                        external_id=str(j["id"]),
-                        title=str(j["title"]),
-                        company=str(j.get("company") or "Jooble Employer"),
-                        source_url=str(j["link"]),
-                        apply_url=str(j["link"]),
-                        description=str(j.get("snippet") or ""),
-                        location=j.get("location"),
-                        employment_type=j.get("type"),
-                        posted_at=posted,
-                        date_confidence=conf,
-                        date_source="jooble.updated" if posted else None,
+        seen_ids: set[str] = set()
+
+        for page in range(1, max_pages + 1):
+            payload: dict[str, str | int] = {
+                "keywords": board or "software engineer",
+                "page": page,
+            }
+            if cfg.jooble_location:
+                payload["location"] = cfg.jooble_location
+            base = (cfg.jooble_base_url or "https://in.jooble.org").rstrip("/")
+            data = await self.post_json(f"{base}/api/{key}", payload)
+            if not isinstance(data, dict):
+                raise ProviderError("Unexpected Jooble payload")
+            page_jobs = data.get("jobs", [])
+            if not page_jobs:
+                break
+            for j in page_jobs:
+                if not isinstance(j, dict) or not j.get("id") or not j.get("title") or not j.get("link"):
+                    continue
+                ext_id = str(j["id"])
+                if ext_id in seen_ids:
+                    continue
+                seen_ids.add(ext_id)
+                posted, conf = parse_relative_date(j.get("updated"))
+                results.append(
+                    finalize_normalized_job(
+                        NormalizedJob(
+                            provider=self.name,
+                            external_id=ext_id,
+                            title=str(j["title"]),
+                            company=str(j.get("company") or "Jooble Employer"),
+                            source_url=str(j["link"]),
+                            apply_url=str(j["link"]),
+                            description=str(j.get("snippet") or ""),
+                            location=j.get("location") or cfg.jooble_location,
+                            employment_type=j.get("type"),
+                            posted_at=posted,
+                            date_confidence=conf,
+                            date_source="jooble.updated" if posted else None,
+                        )
                     )
                 )
-            )
         return results
 
 

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -5,10 +6,23 @@ from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .ai import call_llm_json, record_llm_usage, resolve_task_route
+from .ai import call_llm_json, check_llm_budget, record_llm_usage, resolve_task_route
 from .config import settings
 from .database import db_session
-from .models import ApprovalRequest, AuditEvent, Company, LLMUsageLog, TargetCompany, User, WorkflowRun
+from .models import (
+    Application,
+    ApprovalRequest,
+    AuditEvent,
+    CandidateFact,
+    CandidateProfile,
+    Company,
+    Job,
+    JobMatch,
+    LLMUsageLog,
+    TargetCompany,
+    User,
+    WorkflowRun,
+)
 from .orchestration import (
     cancel_workflow_run,
     decide_approval_request,
@@ -414,6 +428,7 @@ def llm_status(user: User = Depends(current_user), db: Session = Depends(db_sess
         "configured": bool(provider and key and model),
         "provider": provider or cfg.ai_provider,
         "model": model or cfg.ai_model,
+        "fallback_provider": cfg.ai_fallback_provider,
         "timeout_seconds": cfg.ai_timeout_seconds,
         "max_retries": cfg.ai_max_retries,
         "max_output_tokens": cfg.ai_max_output_tokens,
@@ -484,3 +499,124 @@ async def llm_health_check(user: User = Depends(current_user), db: Session = Dep
         }
     except RuntimeError as exc:
         return {"available": False, "provider": provider, "model": model, "reason": str(exc)}
+
+
+class CopilotAskInput(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    job_id: str | None = None
+
+
+@router.post("/copilot/ask")
+async def copilot_ask(
+    payload: CopilotAskInput,
+    user: User = Depends(current_user),
+    db: Session = Depends(db_session),
+):
+    profile = db.scalar(select(CandidateProfile).where(CandidateProfile.user_id == user.id))
+    approved_facts = (
+        db.scalars(
+            select(CandidateFact).where(
+                CandidateFact.profile_id == profile.id, CandidateFact.approved.is_(True)
+            )
+        ).all()
+        if profile
+        else []
+    )
+    top_jobs = db.execute(
+        select(Job, Company.name)
+        .outerjoin(Company, Job.company_id == Company.id)
+        .order_by(Job.posted_at.desc().nulls_last(), Job.last_seen_at.desc())
+        .limit(8)
+    ).all()
+    matches = db.scalars(
+        select(JobMatch).where(JobMatch.user_id == user.id).order_by(JobMatch.score.desc()).limit(5)
+    ).all()
+    apps_count = db.scalar(select(func.count(Application.id)).where(Application.user_id == user.id)) or 0
+
+    selected_job = db.get(Job, payload.job_id) if payload.job_id else None
+    facts_context = [{"id": f.id, "category": f.category, "value": f.value} for f in approved_facts[:15]]
+    jobs_context = [
+        {"id": j.id, "title": j.title, "company": cname or "Unknown", "location": j.location, "provider": j.provider}
+        for j, cname in top_jobs
+    ]
+    matches_context = [
+        {"job_id": m.job_id, "score": m.score, "required_coverage": m.required_coverage}
+        for m in matches
+    ]
+
+    provider, key, model = resolve_task_route("reasoning")
+    if provider and key and model and check_llm_budget(db, user.id):
+        system_prompt = (
+            "You are Apply-Maxx Copilot. Answer the candidate's career question using ONLY the grounded "
+            "approved facts, discovered jobs, and deterministic match scores provided. Never invent "
+            "qualifications, employers, or match scores. Return ONLY valid JSON: "
+            '{"answer_markdown": string, "cited_fact_ids": string[], "cited_job_ids": string[]}.'
+        )
+        user_prompt = json.dumps(
+            {
+                "question": payload.question.strip(),
+                "approved_facts": facts_context,
+                "discovered_jobs": jobs_context,
+                "matches": matches_context,
+                "applications_count": apps_count,
+                "selected_job": {"id": selected_job.id, "title": selected_job.title} if selected_job else None,
+            }
+        )
+        try:
+            res = await call_llm_json(user_prompt, task_type="reasoning", system_prompt=system_prompt)
+            data = json.loads(res.text)
+            record_llm_usage(
+                db,
+                user_id=user.id,
+                workflow_id=None,
+                task_type="copilot",
+                provider=res.provider,
+                model=res.model,
+                input_tokens=res.input_tokens,
+                output_tokens=res.output_tokens,
+                latency_ms=res.latency_ms,
+                status="completed",
+            )
+            db.commit()
+            return {
+                "answer_markdown": str(data.get("answer_markdown") or "No response generated."),
+                "cited_fact_ids": [str(x) for x in data.get("cited_fact_ids", [])],
+                "cited_job_ids": [str(x) for x in data.get("cited_job_ids", [])],
+                "provider": res.provider,
+                "model": res.model,
+                "latency_ms": res.latency_ms,
+                "fallback_used": False,
+            }
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            pass
+
+    # Deterministic grounded fallback when LLM is unavailable or unconfigured
+    lines = [
+        f"**Grounded workspace summary** ({len(approved_facts)} approved fact(s), {len(top_jobs)} recent job(s), {apps_count} application(s)):"
+    ]
+    if not approved_facts:
+        lines.append("- Approve at least one candidate fact in **Profile** so Apply-Maxx can match roles.")
+    else:
+        lines.append("- Approved evidence: " + "; ".join(f.value for f in approved_facts[:3]))
+    if matches:
+        lines.append(
+            "- Top deterministic match score: "
+            + ", ".join(f"{m.score}/100" for m in matches[:3])
+        )
+    elif top_jobs:
+        lines.append(
+            "- Recent discovered roles: "
+            + ", ".join(f"{j.title} ({cname or j.provider})" for j, cname in top_jobs[:3])
+        )
+    else:
+        lines.append("- Run job discovery in **Discover** to populate opportunities.")
+
+    return {
+        "answer_markdown": "\n".join(lines),
+        "cited_fact_ids": [f.id for f in approved_facts[:3]],
+        "cited_job_ids": [j.id for j, _ in top_jobs[:3]],
+        "provider": "deterministic",
+        "model": "grounded-summary-v1",
+        "latency_ms": 0,
+        "fallback_used": True,
+    }

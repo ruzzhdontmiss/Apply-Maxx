@@ -868,7 +868,7 @@ def create_resume_artifact(
     object_key: str | None = f"artifacts/{user.id}/{job_id}/v{next_ver}.pdf"
     try:
         put_private_bytes(object_key, pdf_bytes, "application/pdf")
-    except RuntimeError:
+    except (RuntimeError, BotoCoreError, ClientError):
         object_key = None
 
     artifact = ResumeArtifact(
