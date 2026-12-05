@@ -8,6 +8,8 @@ interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   meta?: string
+  citedFacts?: number
+  citedJobs?: number
 }
 
 const SUGGESTED_PROMPTS = [
@@ -28,6 +30,7 @@ export function CopilotChat({ jobs, llmStatus }: CopilotChatProps) {
   const [input, setInput] = useState('')
   const [attachedJobId, setAttachedJobId] = useState('')
   const [sending, setSending] = useState(false)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   const sendQuestion = async (questionText: string) => {
@@ -55,6 +58,8 @@ export function CopilotChat({ jobs, llmStatus }: CopilotChatProps) {
           role: 'assistant',
           text: res.answer_markdown,
           meta,
+          citedFacts: res.cited_fact_ids.length,
+          citedJobs: res.cited_job_ids.length,
         },
       ])
     } catch (err) {
@@ -76,16 +81,40 @@ export function CopilotChat({ jobs, llmStatus }: CopilotChatProps) {
     }
   }
 
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedId(id)
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800)
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  }
+
   return (
     <section className="copilot-shell" aria-label="Ask Apply-Maxx Copilot">
-      <div>
-        <p className="eyebrow">Ask Apply-Maxx</p>
-        <h2>Grounded career copilot</h2>
-        <p className="muted-copy">
-          {llmStatus?.configured
-            ? `Connected to ${llmStatus.provider} (${llmStatus.model}). Answers cite only your approved facts and discovered roles.`
-            : 'No live LLM key is configured on the server; responses use your deterministic grounded workspace summary.'}
-        </p>
+      <div className="copilot-header">
+        <div>
+          <p className="eyebrow">Ask Apply-Maxx</p>
+          <h2>Grounded career copilot</h2>
+          <p className="muted-copy">
+            {llmStatus?.configured
+              ? `Connected to ${llmStatus.provider} (${llmStatus.model}). Answers cite only your approved facts and discovered roles.`
+              : 'No live LLM key is configured on the server; responses use your deterministic grounded workspace summary.'}
+          </p>
+        </div>
+        {messages.length > 0 && (
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => {
+              setMessages([])
+              setError('')
+            }}
+          >
+            Clear chat
+          </button>
+        )}
       </div>
 
       {messages.length === 0 && (
@@ -108,10 +137,36 @@ export function CopilotChat({ jobs, llmStatus }: CopilotChatProps) {
         <div className="copilot-thread">
           {messages.map((m) => (
             <article key={m.id} className={`copilot-msg ${m.role}`}>
-              {m.meta && <div className="copilot-msg-meta">{m.meta}</div>}
+              {(m.meta || m.role === 'assistant') && (
+                <div className="copilot-msg-top">
+                  {m.meta && <span className="copilot-msg-meta">{m.meta}</span>}
+                  {m.role === 'assistant' && (
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => void handleCopy(m.id, m.text)}
+                    >
+                      {copiedId === m.id ? 'Copied' : 'Copy'}
+                    </button>
+                  )}
+                </div>
+              )}
               <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+              {m.role === 'assistant' && ((m.citedFacts ?? 0) > 0 || (m.citedJobs ?? 0) > 0) && (
+                <div className="copilot-citations">
+                  {(m.citedFacts ?? 0) > 0 && (
+                    <span>{m.citedFacts} approved fact(s) cited</span>
+                  )}
+                  {(m.citedJobs ?? 0) > 0 && <span>{m.citedJobs} job(s) referenced</span>}
+                </div>
+              )}
             </article>
           ))}
+          {sending && (
+            <article className="copilot-msg assistant">
+              <div className="copilot-msg-meta">Reviewing your approved facts and jobs…</div>
+            </article>
+          )}
         </div>
       )}
 

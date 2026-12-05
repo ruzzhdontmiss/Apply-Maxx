@@ -12,33 +12,18 @@ import './overrides.css'
 const JOURNEY_STEPS = [
   {
     num: '01',
-    title: 'Discover opportunities',
-    body: 'Aggregate live roles from Greenhouse, Lever, Ashby, Remotive, RemoteOK, Arbeitnow, Adzuna, and Jooble with honest posting-date freshness.',
+    title: 'Find your possibility.',
+    body: 'Discover opportunities that feel right for you.',
   },
   {
     num: '02',
-    title: 'Understand your job match',
-    body: 'Deterministic scoring compares job requirements against your approved profile facts—never fabricated claims.',
+    title: 'Make your move.',
+    body: 'Put your best application forward.',
   },
   {
     num: '03',
-    title: 'Build tailored resumes',
-    body: 'Generate immutable, job-specific resume versions grounded strictly in verified facts and export clean PDFs.',
-  },
-  {
-    num: '04',
-    title: 'Prepare applications and outreach',
-    body: 'Draft recruiter, founder, and referral outreach grounded in your evidence—with explicit human approval before anything leaves.',
-  },
-  {
-    num: '05',
-    title: 'Track your progress',
-    body: 'Follow every application through Preparing, Awaiting Approval, Submission Unverified, and Submitted with append-only history.',
-  },
-  {
-    num: '06',
-    title: 'Move towards your next offer',
-    body: 'Coordinate research, matching, and preparation in one calm workspace while you stay in control of every decision.',
+    title: 'Get closer to yes.',
+    body: 'Keep moving until the right opportunity finds you.',
   },
 ]
 
@@ -161,10 +146,6 @@ export function App() {
       </header>
 
       <section className="landing-hero wrap" id="top">
-        <div className="hero-kicker">
-          <span className="hero-kicker-dot" />
-          Evidence-first career workspace
-        </div>
         <h1>Your next offer letter starts here.</h1>
         <p className="landing-lede">
           Discover opportunities, build stronger applications and turn your career ambitions into your
@@ -204,13 +185,9 @@ export function App() {
       <section className="editorial-section wrap" id="how">
         <div className="section-header">
           <div>
-            <div className="section-kicker">The workflow</div>
-            <h2>From discovery to offer letter.</h2>
+            <div className="section-kicker">How it works</div>
+            <h2>A little closer to the career you imagined.</h2>
           </div>
-          <p>
-            Every stage is transparent, auditable, and grounded in candidate facts you have
-            explicitly reviewed and approved.
-          </p>
         </div>
 
         <div className="journey-grid">

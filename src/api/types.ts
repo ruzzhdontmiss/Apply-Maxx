@@ -296,10 +296,18 @@ export interface AuditEventRecord {
 }
 
 export type ApplicationStatus =
+  | 'Interested'
   | 'Preparing'
   | 'Awaiting Approval'
+  | 'Ready to apply'
+  | 'Applied'
   | 'Submission Unverified'
   | 'Submitted'
+  | 'Assessment'
+  | 'Interview'
+  | 'Offer'
+  | 'Rejected'
+  | 'Withdrawn'
 
 export interface ApplicationRecord {
   id: string
@@ -308,8 +316,12 @@ export interface ApplicationRecord {
   company: string
   provider: string | null
   source_url: string | null
+  apply_url?: string | null
   status: ApplicationStatus
   notes: string | null
+  next_action?: string | null
+  follow_up_at?: string | null
+  submitted_at?: string | null
   created_at: string
 }
 
@@ -332,4 +344,64 @@ export interface AgentRunRecord {
   created_at: string
   completed_at: string | null
   retryable: boolean
+}
+
+export interface CuratedJobRecord {
+  job_id: string
+  title: string
+  company: string
+  location: string
+  work_mode: string
+  provider: string
+  source_url: string
+  apply_url: string
+  posted_at: string | null
+  date_confidence: string
+  saved: boolean
+  applied: boolean
+  score: number
+  required_coverage: number
+  preferred_coverage: number
+  missing_terms: string[]
+  explanation: string
+}
+
+export interface SavedSearchRecord {
+  id: string
+  name: string
+  query: JobsQuery & Record<string, unknown>
+  alert_enabled: boolean
+  last_run_at: string | null
+  created_at: string
+}
+
+export interface CoverLetterRecord {
+  id: string
+  job_id: string
+  profile_version: number
+  content_markdown: string
+  source_fact_ids: string[]
+  approved: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface OverviewAnalytics {
+  total_jobs_discovered: number
+  new_jobs_7d: number
+  saved_jobs_count: number
+  dismissed_jobs_count: number
+  applications_prepared: number
+  applications_submitted: number
+  interviews_count: number
+  offers_count: number
+  pipeline_breakdown: Record<string, number>
+  upcoming_follow_ups: Array<{
+    application_id: string
+    job_title: string
+    company: string
+    status: string
+    next_action: string | null
+    follow_up_at: string
+  }>
 }

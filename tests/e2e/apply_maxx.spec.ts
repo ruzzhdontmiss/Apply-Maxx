@@ -8,10 +8,14 @@ test.describe('Apply-Maxx full-stack E2E', () => {
     const email2 = `e2e-iso-${Date.now()}@example.com`
     const password = 'correct-horse-battery-staple'
 
-    // 1. Register user 1 (also verify new landing headline & offer-letter hero)
+    // 1. Register user 1 (also verify new landing headline, offer-letter hero, & Phase 12 How It Works copy)
     await page.goto('/')
     await expect(page.getByRole('heading', { name: /Your next offer letter starts here/i })).toBeVisible()
     await expect(page.getByText('Offer of Employment')).toBeVisible()
+    await expect(page.getByText('A little closer to the career you imagined.')).toBeVisible()
+    await expect(page.getByText('Find your possibility.')).toBeVisible()
+    await expect(page.getByText('Make your move.')).toBeVisible()
+    await expect(page.getByText('Get closer to yes.')).toBeVisible()
     await page.getByRole('button', { name: /Get started/i }).first().click()
     await page.getByLabel('Email').fill(email1)
     await page.getByLabel(/Password/i).fill(password)
@@ -61,6 +65,14 @@ test.describe('Apply-Maxx full-stack E2E', () => {
     await expect(page.getByText(/Match estimate:/)).toBeVisible()
     await page.getByLabel('Sort jobs').selectOption('best_match')
 
+    // 4a. Phase 12: Cover letter generation & Application status tracking
+    await page.getByRole('button', { name: 'Generate cover letter' }).click()
+    await expect(page.getByText(/Cover letter drafted/)).toBeVisible()
+    await page.getByRole('button', { name: 'Prepare application' }).first().click()
+    await expect(page.getByText(/Preparation record created/)).toBeVisible()
+    await page.locator('select[aria-label^="Status for "]').first().selectOption('Applied')
+    await expect(page.getByText(/Application status updated to Applied/)).toBeVisible()
+
     // 4b. Sources & LLM integration status page
     await page.getByRole('button', { name: 'Sources & LLM', exact: true }).click()
     await expect(page.getByText('LLM provider status')).toBeVisible()
@@ -95,6 +107,8 @@ test.describe('Apply-Maxx full-stack E2E', () => {
 
     // 7. Orchestrated pipeline -> human approval wait -> approve
     await page.getByRole('button', { name: 'Discover', exact: true }).click()
+    await page.getByRole('button', { name: 'Dismiss' }).last().click()
+    await expect(page.getByText(/Job dismissed from your discovery feed/)).toBeVisible()
     await page.getByRole('button', { name: 'Inspect' }).first().click()
     await page.getByRole('button', { name: 'Run orchestrated pipeline' }).click()
     await expect(page.getByText(/Human approval queue/)).toBeVisible()

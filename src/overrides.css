@@ -403,11 +403,115 @@
 .copilot-shell {
   background: var(--bg-white);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.copilot-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.copilot-msg-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.copilot-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-white);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+a.secondary {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-white);
+  color: var(--ink);
+  border-radius: 4px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+a.secondary:hover {
+  border-color: var(--ink);
+}
+
+.button.small,
+a.button.small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: var(--ink);
+  color: var(--bg-white);
+  border-radius: 4px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.14s ease;
+}
+
+.button.small:hover:not(:disabled),
+a.button.small:hover {
+  background: var(--charcoal);
+}
+
+.button.small:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.action-pair input[type='text'],
+.action-pair input[type='date'] {
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 7px 10px;
+  font-size: 13px;
+  background: var(--bg-white);
+  color: var(--ink);
+}
+
+.action-pair input[type='text'] {
+  min-width: 240px;
+  flex: 1;
+}
+
+.copilot-citations span {
+  background: var(--bg-paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
 }
 
 .copilot-prompts {
@@ -519,7 +623,14 @@
   }
   .fact-inputs select,
   .filter-bar select,
-  .filter-bar input[type='text'] {
+  .filter-bar input[type='text'],
+  .copilot-controls select {
     width: 100%;
+    max-width: 100%;
+  }
+  .action-pair,
+  .app-controls,
+  .detail-actions {
+    flex-wrap: wrap;
   }
 }

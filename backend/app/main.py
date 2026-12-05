@@ -29,6 +29,7 @@ from .models import (
     CandidateFact,
     CandidateProfile,
     Company,
+    DismissedJob,
     Job,
     JobMatch,
     OutreachContact,
@@ -47,6 +48,7 @@ from .orchestration import (
 )
 from .pdf_export import render_resume_pdf
 from .phase8_routes import router as phase8_router
+from .phase12_routes import router as phase12_router
 from .providers import PROVIDERS  # noqa: F401
 from .rate_limit import enforce_rate_limit
 from .security import (
@@ -64,10 +66,18 @@ from .storage import ensure_bucket, private_bytes, put_private_bytes, signed_dow
 logger = configure_logging()
 
 ALLOWED_APPLICATION_STATUSES = {
+    "Interested",
     "Preparing",
     "Awaiting Approval",
+    "Ready to apply",
+    "Applied",
     "Submission Unverified",
     "Submitted",
+    "Assessment",
+    "Interview",
+    "Offer",
+    "Rejected",
+    "Withdrawn",
 }
 RETRYABLE_RUN_TYPES = {"job_discovery", "matching"}
 ALLOWED_TEMPLATE_TYPES = {"recruiter", "founder", "referral"}
@@ -99,6 +109,7 @@ app = FastAPI(
     dependencies=[Depends(enforce_rate_limit), Depends(verify_csrf)],
 )
 app.include_router(phase8_router)
+app.include_router(phase12_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[_cfg.normalized_app_url],
@@ -159,6 +170,8 @@ class ApplicationInput(BaseModel):
 class ApplicationPatchInput(BaseModel):
     status: str | None = None
     notes: str | None = Field(default=None, max_length=10000)
+    next_action: str | None = Field(default=None, max_length=300)
+    follow_up_at: datetime | None = None
 
 
 class DiscoverRequest(BaseModel):
@@ -310,8 +323,12 @@ def application_data(app_row: Application, job: Job | None, company_name: str | 
         "company": company_name or "Unknown company",
         "provider": job.provider if job else None,
         "source_url": job.source_url if job else None,
+        "apply_url": (job.apply_url or job.source_url) if job else None,
         "status": app_row.status,
         "notes": app_row.notes,
+        "next_action": app_row.next_action,
+        "follow_up_at": app_row.follow_up_at,
+        "submitted_at": app_row.submitted_at,
         "created_at": app_row.created_at,
     }
 
@@ -613,12 +630,18 @@ def list_jobs(
     min_score: int | None = Query(default=None, ge=0, le=100),
     sort: str = Query(default="newest", max_length=30),
     saved_only: bool = Query(default=False),
+    exclude_dismissed: bool = Query(default=True),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(current_user),
     db: Session = Depends(db_session),
 ):
     saved_ids = set(db.scalars(select(SavedJob.job_id).where(SavedJob.user_id == user.id)))
+    dismissed_ids = (
+        set(db.scalars(select(DismissedJob.job_id).where(DismissedJob.user_id == user.id)))
+        if exclude_dismissed
+        else set()
+    )
     match_sub = (
         select(JobMatch.job_id, JobMatch.score)
         .where(JobMatch.user_id == user.id)
@@ -683,6 +706,8 @@ def list_jobs(
             response.headers["X-Total-Count"] = "0"
             return []
         conditions.append(Job.id.in_(saved_ids))
+    if dismissed_ids:
+        conditions.append(~Job.id.in_(dismissed_ids))
 
     for cond in conditions:
         stmt = stmt.where(cond)
@@ -1144,8 +1169,14 @@ def update_application(
         if payload.status not in ALLOWED_APPLICATION_STATUSES:
             raise HTTPException(422, f"Invalid status. Allowed: {sorted(ALLOWED_APPLICATION_STATUSES)}")
         item.status = payload.status
+        if payload.status in {"Applied", "Submitted"} and item.submitted_at is None:
+            item.submitted_at = utc_now()
     if payload.notes is not None:
         item.notes = payload.notes
+    if payload.next_action is not None:
+        item.next_action = payload.next_action.strip() or None
+    if payload.follow_up_at is not None:
+        item.follow_up_at = payload.follow_up_at
     if payload.status is not None and payload.status != prev_status:
         db.add(
             ApplicationEvent(

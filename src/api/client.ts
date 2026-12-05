@@ -9,6 +9,8 @@ import type {
   CandidateFact,
   CandidateProfile,
   CopilotResponse,
+  CoverLetterRecord,
+  CuratedJobRecord,
   DiscoverResult,
   FactCreateInput,
   FactPatchInput,
@@ -20,12 +22,14 @@ import type {
   OutreachContactRecord,
   OutreachDraftRecord,
   OutreachTemplateType,
+  OverviewAnalytics,
   ProfileUpdateInput,
   ResumeArtifactRecord,
   ResumeCompleteResponse,
   ResumeDownloadResponse,
   ResumeUploadRecord,
   ResumeUploadUrlResponse,
+  SavedSearchRecord,
   SourceStatusRecord,
   TargetCompanyRecord,
   User,
@@ -410,7 +414,12 @@ export const api = {
 
   updateApplication(
     applicationId: string,
-    patch: { status?: ApplicationStatus; notes?: string | null },
+    patch: {
+      status?: ApplicationStatus
+      notes?: string | null
+      next_action?: string | null
+      follow_up_at?: string | null
+    },
   ): Promise<ApplicationRecord> {
     return request<ApplicationRecord>(`/api/v1/applications/${encodeURIComponent(applicationId)}`, {
       method: 'PATCH',
@@ -644,5 +653,70 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ question: question.trim(), job_id: jobId || null }),
     })
+  },
+
+  // Phase 12: Curation, Saved Searches, Cover Letters, Overview Analytics
+  dismissJob(jobId: string): Promise<{ dismissed: boolean }> {
+    return request<{ dismissed: boolean }>(`/api/v1/jobs/${encodeURIComponent(jobId)}/dismiss`, {
+      method: 'POST',
+    })
+  },
+
+  undismissJob(jobId: string): Promise<{ dismissed: boolean }> {
+    return request<{ dismissed: boolean }>(`/api/v1/jobs/${encodeURIComponent(jobId)}/dismiss`, {
+      method: 'DELETE',
+    })
+  },
+
+  listCuratedJobs(limit = 15): Promise<CuratedJobRecord[]> {
+    return request<CuratedJobRecord[]>(`/api/v1/curated?limit=${encodeURIComponent(String(limit))}`)
+  },
+
+  listSavedSearches(): Promise<SavedSearchRecord[]> {
+    return request<SavedSearchRecord[]>('/api/v1/saved-searches')
+  },
+
+  createSavedSearch(payload: {
+    name: string
+    query: JobsQuery & Record<string, unknown>
+    alert_enabled?: boolean
+  }): Promise<SavedSearchRecord> {
+    return request<SavedSearchRecord>('/api/v1/saved-searches', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  deleteSavedSearch(searchId: string): Promise<void> {
+    return request<void>(`/api/v1/saved-searches/${encodeURIComponent(searchId)}`, {
+      method: 'DELETE',
+    })
+  },
+
+  listCoverLetters(): Promise<CoverLetterRecord[]> {
+    return request<CoverLetterRecord[]>('/api/v1/cover-letters')
+  },
+
+  createCoverLetter(jobId: string): Promise<CoverLetterRecord> {
+    return request<CoverLetterRecord>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cover-letter`, {
+      method: 'POST',
+    })
+  },
+
+  updateCoverLetter(
+    coverLetterId: string,
+    patch: { content_markdown?: string; approved?: boolean },
+  ): Promise<CoverLetterRecord> {
+    return request<CoverLetterRecord>(
+      `/api/v1/cover-letters/${encodeURIComponent(coverLetterId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    )
+  },
+
+  getOverviewAnalytics(): Promise<OverviewAnalytics> {
+    return request<OverviewAnalytics>('/api/v1/analytics/overview')
   },
 }

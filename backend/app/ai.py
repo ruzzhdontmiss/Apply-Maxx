@@ -544,3 +544,29 @@ def build_outreach_draft(
             f"Best,\n{sender_name}"
         )
     return subject, body
+
+
+def build_cover_letter_markdown(
+    profile: CandidateProfile,
+    approved_facts: list[CandidateFact],
+    job: Job,
+    company_name: str,
+    missing_terms: list[str],
+) -> str:
+    """Generate a grounded cover letter strictly from approved candidate facts."""
+    name = profile.full_name or "Candidate"
+    headline = profile.headline or "Candidate"
+    highlights = "\n".join(f"- {f.value}" for f in approved_facts[:4])
+    gap_note = (
+        f"\n_Note for review: listing also mentions {', '.join(missing_terms[:4])}, which are not yet in your approved facts._"
+        if missing_terms
+        else ""
+    )
+    return (
+        f"Dear {company_name} Hiring Team,\n\n"
+        f"I am writing to express my interest in the **{job.title}** role at {company_name}. "
+        f"As a {headline}, my verified background directly aligns with this opportunity:\n\n"
+        f"{highlights}\n\n"
+        f"Thank you for your time and consideration. I look forward to discussing how my experience can contribute to {company_name}.\n\n"
+        f"Sincerely,\n{name}{gap_note}"
+    )

@@ -8,24 +8,24 @@ export function BrandMark({ size = 22 }: { size?: number }) {
       aria-hidden="true"
       className="brand-mark-svg"
     >
+      <rect
+        x="3"
+        y="4"
+        width="22"
+        height="20"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      />
       <path
-        d="M4 11.5L14 17.5L24 11.5V22.5C24 23.33 23.33 24 22.5 24H5.5C4.67 24 4 23.33 4 22.5V11.5Z"
+        d="M3.5 9.5L14 16.5L24.5 9.5"
         stroke="currentColor"
         strokeWidth="1.75"
         strokeLinejoin="round"
       />
       <path
-        d="M7.5 13.5V6.5C7.5 5.67 8.17 5 9 5H19C19.83 5 20.5 5.67 20.5 6.5V13.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M11.2 11.5L14 8.7L16.8 11.5M14 8.7V14.2"
-        stroke="#D96842"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M14 6.5L18 11.5H10L14 6.5Z"
+        fill="#D96842"
       />
     </svg>
   )

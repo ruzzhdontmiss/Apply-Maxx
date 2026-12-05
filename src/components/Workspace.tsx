@@ -10,6 +10,8 @@ import type {
   AuditEventRecord,
   CandidateFact,
   CandidateProfile,
+  CoverLetterRecord,
+  CuratedJobRecord,
   FreshnessFilter,
   JobListing,
   JobMatchResult,
@@ -18,8 +20,10 @@ import type {
   OutreachContactRecord,
   OutreachDraftRecord,
   OutreachTemplateType,
+  OverviewAnalytics,
   ResumeArtifactRecord,
   ResumeUploadRecord,
+  SavedSearchRecord,
   SourceStatusRecord,
   TargetCompanyRecord,
   User,
@@ -42,10 +46,18 @@ type WorkspaceView =
   | 'sources'
 
 const APPLICATION_STATUSES: ApplicationStatus[] = [
+  'Interested',
   'Preparing',
   'Awaiting Approval',
+  'Ready to apply',
+  'Applied',
   'Submission Unverified',
   'Submitted',
+  'Assessment',
+  'Interview',
+  'Offer',
+  'Rejected',
+  'Withdrawn',
 ]
 
 function stripHtml(raw: string): string {
@@ -64,14 +76,24 @@ function formatDate(iso: string | null | undefined): string {
 
 function statusClass(status: ApplicationStatus): string {
   switch (status) {
+    case 'Interested':
     case 'Preparing':
+    case 'Ready to apply':
       return 'status-pill preparing'
     case 'Awaiting Approval':
+    case 'Assessment':
       return 'status-pill awaiting'
     case 'Submission Unverified':
+    case 'Rejected':
+    case 'Withdrawn':
       return 'status-pill unverified'
+    case 'Applied':
     case 'Submitted':
+    case 'Interview':
+    case 'Offer':
       return 'status-pill submitted'
+    default:
+      return 'status-pill preparing'
   }
 }
 
@@ -173,6 +195,18 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
   const [sources, setSources] = useState<SourceStatusRecord[]>([])
   const [llmStatus, setLlmStatus] = useState<LlmStatusRecord | null>(null)
 
+  // Phase 12: Analytics, Curated, Saved Searches, Cover Letters, Follow-ups
+  const [overviewAnalytics, setOverviewAnalytics] = useState<OverviewAnalytics | null>(null)
+  const [curatedJobs, setCuratedJobs] = useState<CuratedJobRecord[]>([])
+  const [savedSearches, setSavedSearches] = useState<SavedSearchRecord[]>([])
+  const [savedSearchName, setSavedSearchName] = useState('')
+  const [coverLetters, setCoverLetters] = useState<CoverLetterRecord[]>([])
+  const [editingCoverLetterId, setEditingCoverLetterId] = useState<string | null>(null)
+  const [editingCoverLetterMd, setEditingCoverLetterMd] = useState('')
+  const [generatingCoverLetter, setGeneratingCoverLetter] = useState(false)
+  const [appNextActionDraft, setAppNextActionDraft] = useState<Record<string, string>>({})
+  const [appFollowUpDraft, setAppFollowUpDraft] = useState<Record<string, string>>({})
+
   const handleApiError = useCallback((err: unknown, fallback: string) => {
     if (err instanceof ApiError) {
       setError(err.message)
@@ -245,6 +279,10 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
       api.listAuditEvents(),
       api.listSources(),
       api.getLlmStatus(),
+      api.getOverviewAnalytics(),
+      api.listCuratedJobs(12),
+      api.listSavedSearches(),
+      api.listCoverLetters(),
     ])
       .then(
         ([
@@ -264,6 +302,10 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
           auditList,
           sourceList,
           llmInfo,
+          analyticsInfo,
+          curatedList,
+          savedSearchList,
+          coverLetterList,
         ]) => {
           if (!active) return
           setProfile(prof)
@@ -290,6 +332,10 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
           setAuditEvents(auditList)
           setSources(sourceList)
           setLlmStatus(llmInfo)
+          setOverviewAnalytics(analyticsInfo)
+          setCuratedJobs(curatedList)
+          setSavedSearches(savedSearchList)
+          setCoverLetters(coverLetterList)
         },
       )
       .catch((err) => {
@@ -554,8 +600,140 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
         setEventsByApp((prev) => ({ ...prev, [appId]: events }))
       }
       setNotice(`Application status updated to ${nextStatus}.`)
+      void api.getOverviewAnalytics().then(setOverviewAnalytics).catch(() => {})
     } catch (err) {
       handleApiError(err, 'Failed to update application status.')
+    }
+  }
+
+  const handleDismissJob = async (jobId: string) => {
+    setError('')
+    try {
+      await api.dismissJob(jobId)
+      setJobs((prev) => prev.filter((j) => j.id !== jobId))
+      setCuratedJobs((prev) => prev.filter((c) => c.job_id !== jobId))
+      setJobsTotal((prev) => Math.max(0, prev - 1))
+      if (selectedJob?.id === jobId) {
+        setSelectedJob(null)
+      }
+      setNotice('Job dismissed from your discovery feed.')
+      void api.getOverviewAnalytics().then(setOverviewAnalytics).catch(() => {})
+    } catch (err) {
+      handleApiError(err, 'Failed to dismiss job.')
+    }
+  }
+
+  const handleCreateSavedSearch = async () => {
+    const name = savedSearchName.trim() || `${searchQuery.trim() || 'All jobs'} (${freshnessFilter})`
+    setError('')
+    try {
+      const created = await api.createSavedSearch({
+        name,
+        query: {
+          q: searchQuery,
+          provider: providerFilter,
+          freshness: freshnessFilter,
+          work_mode: workModeFilter,
+          location: locationFilter,
+          sort: sortBy,
+          saved_only: savedOnly,
+        },
+        alert_enabled: true,
+      })
+      setSavedSearches((prev) => [created, ...prev])
+      setSavedSearchName('')
+      setNotice(`Saved search "${created.name}".`)
+    } catch (err) {
+      handleApiError(err, 'Failed to save search.')
+    }
+  }
+
+  const handleApplySavedSearch = (saved: SavedSearchRecord) => {
+    const q = saved.query || {}
+    const nextQ = typeof q.q === 'string' ? q.q : ''
+    const nextProv = typeof q.provider === 'string' ? q.provider : ''
+    const nextFresh = (typeof q.freshness === 'string' ? q.freshness : '7d') as FreshnessFilter
+    const nextMode = typeof q.work_mode === 'string' ? q.work_mode : ''
+    const nextLoc = typeof q.location === 'string' ? q.location : ''
+    const nextSort = (typeof q.sort === 'string' ? q.sort : 'newest') as JobSortOption
+    const nextSavedOnly = Boolean(q.saved_only)
+    setSearchQuery(nextQ)
+    setProviderFilter(nextProv)
+    setFreshnessFilter(nextFresh)
+    setWorkModeFilter(nextMode)
+    setLocationFilter(nextLoc)
+    setSortBy(nextSort)
+    setSavedOnly(nextSavedOnly)
+    setPageOffset(0)
+    void loadJobs({
+      q: nextQ,
+      provider: nextProv,
+      freshness: nextFresh,
+      work_mode: nextMode,
+      location: nextLoc,
+      sort: nextSort,
+      saved_only: nextSavedOnly,
+      offset: 0,
+    })
+  }
+
+  const handleDeleteSavedSearch = async (searchId: string) => {
+    setError('')
+    try {
+      await api.deleteSavedSearch(searchId)
+      setSavedSearches((prev) => prev.filter((s) => s.id !== searchId))
+    } catch (err) {
+      handleApiError(err, 'Failed to delete saved search.')
+    }
+  }
+
+  const handleGenerateCoverLetter = async (jobId: string) => {
+    setError('')
+    setGeneratingCoverLetter(true)
+    try {
+      const created = await api.createCoverLetter(jobId)
+      setCoverLetters((prev) => [created, ...prev])
+      setEditingCoverLetterId(created.id)
+      setEditingCoverLetterMd(created.content_markdown)
+      setNotice('Cover letter drafted from your approved profile facts.')
+    } catch (err) {
+      handleApiError(err, 'Failed to generate cover letter.')
+    } finally {
+      setGeneratingCoverLetter(false)
+    }
+  }
+
+  const handleUpdateCoverLetter = async (
+    coverLetterId: string,
+    patch: { content_markdown?: string; approved?: boolean },
+  ) => {
+    setError('')
+    try {
+      const updated = await api.updateCoverLetter(coverLetterId, patch)
+      setCoverLetters((prev) => prev.map((c) => (c.id === coverLetterId ? updated : c)))
+      if (patch.content_markdown !== undefined) {
+        setEditingCoverLetterId(null)
+      }
+      setNotice(patch.approved ? 'Cover letter approved.' : 'Cover letter updated.')
+    } catch (err) {
+      handleApiError(err, 'Failed to update cover letter.')
+    }
+  }
+
+  const handleSaveAppFollowUp = async (appItem: ApplicationRecord) => {
+    setError('')
+    const nextActionVal = appNextActionDraft[appItem.id] ?? appItem.next_action ?? ''
+    const followUpVal = appFollowUpDraft[appItem.id] ?? (appItem.follow_up_at ? appItem.follow_up_at.slice(0, 10) : '')
+    try {
+      const updated = await api.updateApplication(appItem.id, {
+        next_action: nextActionVal.trim() || null,
+        follow_up_at: followUpVal ? new Date(`${followUpVal}T09:00:00Z`).toISOString() : null,
+      })
+      setApplications((prev) => prev.map((a) => (a.id === appItem.id ? updated : a)))
+      setNotice('Application follow-up saved.')
+      void api.getOverviewAnalytics().then(setOverviewAnalytics).catch(() => {})
+    } catch (err) {
+      handleApiError(err, 'Failed to save follow-up.')
     }
   }
 
@@ -916,7 +1094,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <h1>
                 Good morning.
                 <br />
-                <em>Make a considered move.</em>
+                <span className="heading-accent">Make a considered move.</span>
               </h1>
               <p>
                 Every profile fact, match estimate, and application record below is persisted to your
@@ -933,16 +1111,42 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                 <p>facts approved</p>
               </article>
               <article>
+                <small>Jobs discovered</small>
+                <strong>{overviewAnalytics?.total_jobs_discovered ?? jobsTotal}</strong>
+                <p>{overviewAnalytics ? `${overviewAnalytics.new_jobs_7d} new in 7d` : 'active roles'}</p>
+              </article>
+              <article>
                 <small>Saved roles</small>
-                <strong>{savedCount}</strong>
+                <strong>{overviewAnalytics?.saved_jobs_count ?? savedCount}</strong>
                 <p>in your shortlist</p>
               </article>
               <article>
-                <small>Application records</small>
-                <strong>{applications.length}</strong>
-                <p>tracked in workspace</p>
+                <small>Applications</small>
+                <strong>{overviewAnalytics?.applications_prepared ?? applications.length}</strong>
+                <p>
+                  {overviewAnalytics
+                    ? `${overviewAnalytics.applications_submitted} submitted · ${overviewAnalytics.interviews_count} interviews · ${overviewAnalytics.offers_count} offers`
+                    : 'tracked in workspace'}
+                </p>
               </article>
             </div>
+
+            {overviewAnalytics && overviewAnalytics.upcoming_follow_ups.length > 0 && (
+              <div className="detail-card" style={{ marginBottom: 24 }}>
+                <p className="eyebrow">Upcoming follow-ups</p>
+                <ul className="event-history">
+                  {overviewAnalytics.upcoming_follow_ups.map((fu) => (
+                    <li key={fu.application_id}>
+                      <strong>
+                        {fu.job_title} · {fu.company}
+                      </strong>{' '}
+                      ({fu.status}) — {fu.next_action || 'Follow up'} · Due{' '}
+                      {formatDate(fu.follow_up_at)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {topMatch ? (
               <article className="match-card">
@@ -951,7 +1155,9 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                   <h2>
                     {topMatchedJob?.title || 'Matched role'}
                     <br />
-                    <em>{topMatchedJob ? `at ${topMatchedJob.company}` : ''}</em>
+                    <span className="heading-accent">
+                      {topMatchedJob ? `at ${topMatchedJob.company}` : ''}
+                    </span>
                   </h2>
                   <p>{topMatch.explanation}</p>
                   <p className="meta-line">
@@ -1014,7 +1220,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Profile &amp; evidence · v{profile?.version ?? 1}</p>
                 <h1>
-                  Your evidence, <em>in your hands.</em>
+                  Your evidence, <span className="heading-accent">in your hands.</span>
                 </h1>
                 <p>
                   Only approved facts participate in matching. Draft facts from your resume stay
@@ -1209,7 +1415,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Live ATS discovery</p>
                 <h1>
-                  Jobs with <em>context.</em>
+                  Jobs with <span className="heading-accent">context.</span>
                 </h1>
                 <p>
                   Fetch public postings from Greenhouse, Lever, or Ashby boards with full source
@@ -1363,7 +1569,88 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               >
                 Search
               </button>
+              <input
+                type="text"
+                value={savedSearchName}
+                onChange={(e) => setSavedSearchName(e.target.value)}
+                placeholder="Save search as…"
+              />
+              <button type="button" className="secondary" onClick={handleCreateSavedSearch}>
+                Save search
+              </button>
             </div>
+
+            {savedSearches.length > 0 && (
+              <div className="tag-row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+                <span className="muted-copy">Saved searches:</span>
+                {savedSearches.map((ss) => (
+                  <span key={ss.id} className="tag-chip">
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => handleApplySavedSearch(ss)}
+                    >
+                      {ss.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-btn danger"
+                      aria-label={`Delete saved search ${ss.name}`}
+                      onClick={() => handleDeleteSavedSearch(ss.id)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {curatedJobs.length > 0 && (
+              <div className="detail-card" style={{ marginBottom: 20 }}>
+                <div className="panel-heading">
+                  <div>
+                    <p className="eyebrow">For You · Daily prioritized shortlist</p>
+                    <h2>Top matches from your approved profile</h2>
+                  </div>
+                </div>
+                <div className="job-list">
+                  {curatedJobs.slice(0, 5).map((cj) => (
+                    <article className="job-row" key={`curated-${cj.job_id}`}>
+                      <div>
+                        <small>
+                          {cj.provider} · {cj.company}
+                          {cj.location ? ` · ${cj.location}` : ''}
+                        </small>
+                        <h2>{cj.title}</h2>
+                        <p className="meta-line">{cj.explanation}</p>
+                      </div>
+                      <div className="job-actions">
+                        <strong>
+                          {cj.score}
+                          <small>/100</small>
+                        </strong>
+                        <div className="action-pair">
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => handleInspectJob(cj.job_id)}
+                          >
+                            Inspect
+                          </button>
+                          <button
+                            type="button"
+                            className="text-btn danger"
+                            onClick={() => handleDismissJob(cj.job_id)}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {jobsLoading ? (
               <p className="muted-copy">Loading jobs…</p>
@@ -1425,6 +1712,13 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                             onClick={() => handleToggleSave(j)}
                           >
                             {j.saved ? 'Saved' : 'Save job'}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-btn danger"
+                            onClick={() => handleDismissJob(j.id)}
+                          >
+                            Dismiss
                           </button>
                         </div>
                       </div>
@@ -1510,6 +1804,22 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                   <button
                     type="button"
                     className="secondary"
+                    disabled={generatingCoverLetter}
+                    onClick={() => handleGenerateCoverLetter(selectedJob.id)}
+                  >
+                    {generatingCoverLetter ? 'Drafting cover letter…' : 'Generate cover letter'}
+                  </button>
+                  <a
+                    className="secondary"
+                    href={selectedJob.apply_url || selectedJob.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Apply on original site ↗
+                  </a>
+                  <button
+                    type="button"
+                    className="secondary"
                     disabled={runningPipelineJobId === selectedJob.id}
                     onClick={() => handleRunPipeline(selectedJob.id)}
                   >
@@ -1562,7 +1872,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Application tracker</p>
                 <h1>
-                  Every next step, <em>visible.</em>
+                  Every next step, <span className="heading-accent">visible.</span>
                 </h1>
                 <p>
                   Track preparation and manual submission states. Automated external submission is
@@ -1590,7 +1900,55 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                           <p>
                             Created {formatDate(appItem.created_at)}
                             {appItem.provider ? ` · Source: ${appItem.provider}` : ''}
+                            {appItem.submitted_at ? ` · Submitted: ${formatDate(appItem.submitted_at)}` : ''}
+                            {(appItem.apply_url || appItem.source_url) && (
+                              <>
+                                {' · '}
+                                <a
+                                  href={appItem.apply_url || appItem.source_url || '#'}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  Apply on original site ↗
+                                </a>
+                              </>
+                            )}
                           </p>
+                          <div className="action-pair" style={{ marginTop: 8 }}>
+                            <input
+                              type="text"
+                              aria-label={`Next action for ${appItem.job_title}`}
+                              placeholder="Next action (e.g. Follow up with recruiter)"
+                              value={appNextActionDraft[appItem.id] ?? appItem.next_action ?? ''}
+                              onChange={(e) =>
+                                setAppNextActionDraft((prev) => ({
+                                  ...prev,
+                                  [appItem.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <input
+                              type="date"
+                              aria-label={`Follow up date for ${appItem.job_title}`}
+                              value={
+                                appFollowUpDraft[appItem.id] ??
+                                (appItem.follow_up_at ? appItem.follow_up_at.slice(0, 10) : '')
+                              }
+                              onChange={(e) =>
+                                setAppFollowUpDraft((prev) => ({
+                                  ...prev,
+                                  [appItem.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => handleSaveAppFollowUp(appItem)}
+                            >
+                              Save next step
+                            </button>
+                          </div>
                         </div>
                         <div className="app-controls">
                           <span className={statusClass(appItem.status)}>{appItem.status}</span>
@@ -1644,7 +2002,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Target companies &amp; research</p>
                 <h1>
-                  Target <em>companies.</em>
+                  Target <span className="heading-accent">companies.</span>
                 </h1>
                 <p>
                   Star priority companies, capture source-attributed research, and trigger targeted
@@ -1794,7 +2152,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Resume Studio · Approved facts only</p>
                 <h1>
-                  Tailored, <em>factual resumes.</em>
+                  Tailored, <span className="heading-accent">factual resumes.</span>
                 </h1>
                 <p>
                   Generates immutable resume versions from your approved facts and exports clean
@@ -1887,6 +2245,105 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
                 ))}
               </div>
             )}
+
+            <div className="detail-card" style={{ marginTop: 28 }}>
+              <div className="panel-heading">
+                <div>
+                  <p className="eyebrow">Cover letters · Grounded in approved facts</p>
+                  <h2>Cover letter drafts</h2>
+                </div>
+                {artifactJobId && (
+                  <button
+                    type="button"
+                    className="button small"
+                    disabled={generatingCoverLetter}
+                    onClick={() => handleGenerateCoverLetter(artifactJobId)}
+                  >
+                    {generatingCoverLetter ? 'Drafting…' : 'Generate cover letter'}
+                  </button>
+                )}
+              </div>
+              {coverLetters.length === 0 ? (
+                <p className="muted-copy">
+                  Select a target job above or inspect a job in Discover to generate a tailored cover
+                  letter.
+                </p>
+              ) : (
+                <div className="timeline">
+                  {coverLetters.map((cl) => (
+                    <article key={cl.id} className="app-row">
+                      <span className="dot" />
+                      <div className="app-content">
+                        <div className="app-top">
+                          <div>
+                            <strong>Cover letter · Job {cl.job_id.slice(0, 8)}</strong>
+                            <p className="meta-line">
+                              Profile v{cl.profile_version} · {cl.source_fact_ids.length} approved
+                              fact(s) · {cl.approved ? 'Approved' : 'Draft'}
+                            </p>
+                          </div>
+                          <div className="action-pair">
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => {
+                                setEditingCoverLetterId(cl.id)
+                                setEditingCoverLetterMd(cl.content_markdown)
+                              }}
+                            >
+                              Edit
+                            </button>
+                            {!cl.approved && (
+                              <button
+                                type="button"
+                                className="button small"
+                                onClick={() => handleUpdateCoverLetter(cl.id, { approved: true })}
+                              >
+                                Approve
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {editingCoverLetterId === cl.id ? (
+                          <div style={{ marginTop: 10 }}>
+                            <textarea
+                              className="studio-textarea"
+                              rows={8}
+                              value={editingCoverLetterMd}
+                              onChange={(e) => setEditingCoverLetterMd(e.target.value)}
+                            />
+                            <div className="action-pair">
+                              <button
+                                type="button"
+                                className="button small"
+                                onClick={() =>
+                                  handleUpdateCoverLetter(cl.id, {
+                                    content_markdown: editingCoverLetterMd,
+                                  })
+                                }
+                              >
+                                Save draft
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => setEditingCoverLetterId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <pre className="muted-copy" style={{ whiteSpace: 'pre-wrap' }}>
+                            {cl.content_markdown}
+                          </pre>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         )}
 
@@ -1896,7 +2353,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Outreach Studio · Draft-only &amp; approval-gated</p>
                 <h1>
-                  Grounded <em>outreach.</em>
+                  Grounded <span className="heading-accent">outreach.</span>
                 </h1>
                 <p>
                   Add contacts with provenance, generate recruiter/founder/referral drafts, and
@@ -2090,7 +2547,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Supervisor, approvals &amp; audit log</p>
                 <h1>
-                  Agent <em>activity.</em>
+                  Agent <span className="heading-accent">activity.</span>
                 </h1>
                 <p>
                   Real orchestrated workflows, human approval waits, execution logs, and audit
@@ -2265,7 +2722,7 @@ export function Workspace({ user, initialLinkedinUrl, onSignedOut }: WorkspacePr
               <div>
                 <p className="eyebrow">Sources &amp; LLM configuration</p>
                 <h1>
-                  Integrations <em>&amp; health.</em>
+                  Integrations <span className="heading-accent">&amp; health.</span>
                 </h1>
                 <p>
                   Only permitted APIs and public feeds are enabled. Sources requiring partner

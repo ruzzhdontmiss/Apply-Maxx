@@ -48,3 +48,10 @@ Status: complete. The landing page uses only local client-side validation until 
 6. **Phase 11A (Cost-Optimized LLM Provider Architecture)**:
    - Made DeepSeek (`AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, `DEEPSEEK_BASE_URL=https://api.deepseek.com`) the default provider while retaining OpenAI, Anthropic, and optional Gemini support.
    - Added per-task routing (`AI_ROUTE_EXTRACTION`, `AI_ROUTE_DRAFTING`, `AI_ROUTE_REASONING`), `LLMUsageLog` (`0005_phase11a`), daily/monthly USD budget caps with graceful deterministic fallback, `GET /api/v1/llm/usage`, `POST /api/v1/llm/health-check`, and evaluation fixtures (`backend/tests/test_phase11a.py`).
+5. **Phase 12 (Core Product Completion):**
+   - Refined `#how` landing copy (`A little closer to the career you imagined.` with 3 steps).
+   - Added `0006_phase12` migration (`DismissedJob`, `SavedSearch`, `CoverLetter`, `Application.next_action`, `follow_up_at`, `submitted_at`) and `backend/app/phase12_routes.py`.
+   - Added daily curated shortlist (`GET /api/v1/curated`), job dismiss (`POST/DELETE /api/v1/jobs/{id}/dismiss`), saved searches (`GET/POST/DELETE /api/v1/saved-searches`), fact-grounded cover letters (`POST /api/v1/jobs/{id}/cover-letter`, `PATCH /api/v1/cover-letters/{id}`), 12-stage application tracking, and real Overview analytics (`GET /api/v1/analytics/overview`), verified in `backend/tests/test_phase12.py` and `tests/e2e/apply_maxx.spec.ts`.
+6. **Brand & Visual QA (Post-Phase 12):**
+   - Typography: `--font-sans` prioritizes `'Roobert'` with `'Plus Jakarta Sans'` (Google Fonts) as the open-source geometric fallback because Roobert is a commercial typeface not bundled in the repository.
+   - Editorial warm ivory (`#F8F6F2`), deep ink (`#24211E`), and burnt-orange (`#D96842`) system across landing, auth, and workspace views, with `4px` corners, zero background grids/cursive/gradients, updated `BrandMark` & `OfferLetterHero`, and enhanced `CopilotChat`.
