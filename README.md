@@ -2,6 +2,8 @@
 
 Evidence-first career workspace. The Vite + React + TypeScript web client is in `src/`; the FastAPI + SQLAlchemy service is in `backend/`.
 
+- **Live Frontend**: https://apply-maxx-3dxg.vercel.app/
+
 ## Local startup
 
 1. Copy `.env.example` to `.env` and set a unique `AUTH_SECRET`.
@@ -37,7 +39,7 @@ Evidence-first career workspace. The Vite + React + TypeScript web client is in 
   - Production startup command: `uv run uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}`
   - Health check: `GET /health`
   - Required env vars (Backend host only — never put in Vercel):
-    - Core: `APP_ENV=production`, `APP_URL=https://your-vercel-domain.vercel.app`, `AUTH_SECRET`, `DATABASE_URL` (PostgreSQL with connection pooling), `REDIS_URL`, `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`
+    - Core: `APP_ENV=production`, `APP_URL=https://apply-maxx-3dxg.vercel.app`, `AUTH_SECRET`, `DATABASE_URL` (PostgreSQL with connection pooling), `REDIS_URL`, `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`
     - LLM: `AI_PROVIDER=gemini`, `AI_MODEL=gemini-2.0-flash`, `GEMINI_API_KEY`, optional `AI_FALLBACK_PROVIDER=groq` + `GROQ_API_KEY` (or `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`)
     - Job aggregators: `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY=in`, `JOOBLE_API_KEY`, `JOOBLE_LOCATION=India`
   - Optional Temporal worker (run **one** dedicated worker process/replica unless scaling intentionally): `uv run python -m backend.app.temporal_worker`
